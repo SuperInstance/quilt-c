@@ -34,35 +34,56 @@ static void journal_append(quilt_engine_t *e, uint8_t op, const char *id,
     e->journal_len = off;
 }
 
+/* Would the edge from -> to close a cycle? 1 yes, 0 no, -1 no memory to
+ * find out. Walks from `to` along outgoing edges, looking for `from`.
+ *
+ * One pass over the edge table threads the edges into a list per cell, so
+ * the walk costs cells + links, whatever the shape. */
 static int has_cycle(quilt_engine_t *e, int from, int to)
 {
-    /* Cycle check: walk from `to` along outgoing edges; if we reach
-     * `from`, the proposed edge from -> to would close a cycle. */
-    if (from == to) return 1;
-    /* Iterative DFS from `to` */
-    int stack[256];
-    int visited[256];
+    const size_t none = (size_t)-1;
     size_t n = e->n_cells;
-    if (n > 256) n = 256;
-    int top = 0;
-    stack[top] = to;
-    memset(visited, 0, sizeof(int) * 256);
-    while (top >= 0) {
-        int cur = stack[top--];
-        if (cur == from) return 1;
-        if (visited[cur]) continue;
-        visited[cur] = 1;
-        for (size_t k = 0; k < e->n_cells; k++) {
-            for (size_t l = 0; l < e->max_links_per_cell; l++) {
-                size_t idx = k * e->max_links_per_cell + l;
-                if (e->link_from[idx] == (size_t)cur &&
-                    e->link_to[idx] != (size_t)-1) {
-                    stack[++top] = (int)e->link_to[idx];
-                }
+    size_t slots = e->cap_cells * e->max_links_per_cell;
+    int found = 0, into_from = 0, out_of_to = 0;
+
+    if (from == to) return 1;
+    for (size_t k = 0; k < slots; k++) {
+        if (e->link_from[k] == none) continue;
+        if (e->link_to[k] == (size_t)from) into_from = 1;
+        if (e->link_from[k] == (size_t)to) out_of_to = 1;
+    }
+    /* Nothing arrives at `from`, or nothing leaves `to`: no way round. */
+    if (!into_from || !out_of_to) return 0;
+
+    /* head[cell] and next[slot] are the lists; stack holds each cell at most
+     * once, because a cell is marked when it is pushed. */
+    size_t *head = (size_t *)malloc(sizeof(size_t) * n);
+    size_t *next = (size_t *)malloc(sizeof(size_t) * slots);
+    size_t *stack = (size_t *)malloc(sizeof(size_t) * n);
+    unsigned char *seen = (unsigned char *)calloc(n, 1);
+    if (!head || !next || !stack || !seen) {
+        found = -1;
+    } else {
+        size_t top = 0;
+        for (size_t i = 0; i < n; i++) head[i] = none;
+        for (size_t k = 0; k < slots; k++) {
+            if (e->link_from[k] == none) continue;
+            next[k] = head[e->link_from[k]];
+            head[e->link_from[k]] = k;
+        }
+        stack[top++] = (size_t)to;
+        seen[to] = 1;
+        while (top > 0 && !found) {
+            size_t cur = stack[--top];
+            for (size_t k = head[cur]; k != none; k = next[k]) {
+                size_t t = e->link_to[k];
+                if (t == (size_t)from) { found = 1; break; }
+                if (!seen[t]) { seen[t] = 1; stack[top++] = t; }
             }
         }
     }
-    return 0;
+    free(head); free(next); free(stack); free(seen);
+    return found;
 }
 
 /* ── Lifecycle ─────────────────────────────────────────────────────── */
@@ -132,7 +153,7 @@ int quilt_link(quilt_engine_t *e, const char *from, const char *to)
     int i = cell_index(e, from);
     int j = cell_index(e, to);
     if (i < 0 || j < 0) return -1;
-    if (has_cycle(e, i, j)) return -1;  /* DAG law */
+    if (has_cycle(e, i, j) != 0) return -1;  /* DAG law */
     /* Append to edge table */
     size_t cap = e->cap_cells * e->max_links_per_cell;
     for (size_t k = 0; k < cap; k++) {
@@ -205,12 +226,17 @@ int quilt_forget(quilt_engine_t *e, const char *id)
     if (!e || !id) return -1;
     int idx = cell_index(e, id);
     if (idx < 0) return 0;  /* already forgotten: no-op */
-    /* Sever all edges touching this cell */
+    /* Sever all edges touching this cell, and renumber the edges of the
+     * cells after it, which are about to move down one place. */
     size_t cap = e->cap_cells * e->max_links_per_cell;
     for (size_t k = 0; k < cap; k++) {
         if (e->link_from[k] == (size_t)idx || e->link_to[k] == (size_t)idx) {
             e->link_from[k] = (size_t)-1;
             e->link_to[k] = (size_t)-1;
+            e->link_count--;
+        } else if (e->link_from[k] != (size_t)-1) {
+            if (e->link_from[k] > (size_t)idx) e->link_from[k]--;
+            if (e->link_to[k] > (size_t)idx) e->link_to[k]--;
         }
     }
     /* Shift cells[] to remove the entry; O(n) but n is small */
