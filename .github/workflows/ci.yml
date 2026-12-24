@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Verify (all 1,285 assertions + sha256 receipt)
+      - name: Verify (all 1,289 assertions + sha256 receipt)
         run: |
           make verify
       - name: Show receipt

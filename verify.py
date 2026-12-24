@@ -20,7 +20,7 @@ if os.path.basename(ROOT) == "build":
     ROOT = os.path.dirname(ROOT)
 os.chdir(ROOT)
 
-SUITES = ["test", "test-proof", "test-route", "test-crdt", "test-world", "test-time", "test-quf"]
+SUITES = ["test", "test-proof", "test-route", "test-crdt", "test-world", "test-time", "test-quf", "test-canary"]
 PAT = re.compile(r"(\d+)\s+passed,\s+(\d+)\s+failed")
 
 def run_suite(name):

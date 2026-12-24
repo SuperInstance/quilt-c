@@ -14,7 +14,7 @@ cell produces the same state hash in every language.
 
 ```sh
 git clone https://github.com/SuperInstance/quilt-c.git && cd quilt-c
-make verify   # 1,285 assertions, 7 suites, fail-closed
+make verify   # 1,289 assertions, 8 suites, fail-closed
 ```
 
 Writes `VERIFY_RECEIPT.json` (schema `quilt-c/verify-receipt@v1`): verdict,
@@ -41,7 +41,7 @@ neighbors=[2,3,4]) → `0xe435d91d6d92a1d8` — byte-exact everywhere.
 
 BIND idempotence · LINK transitivity · VIEW purity · TICK monotonicity ·
 FORGET completeness. `make` builds `build/libquilt-c.a`; `make test` runs the
-38-assertion conformance suite.
+47-assertion conformance suite.
 
 ## Embedding (C)
 
