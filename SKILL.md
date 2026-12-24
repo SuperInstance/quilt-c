@@ -1,20 +1,20 @@
 ---
 name: quilt-c
-description: Compile, verify, and embed the quilt-c cell-fabric runtime (C99) — 5+1 opcodes, byte-exact polyformalism, fail-closed VERIFY_RECEIPT.json. Use when writing fabric code, porting cells, or needing a receipted compute kernel.
+description: Compile, verify, and embed the quilt-c cell-fabric runtime (C99) — 5+1 opcodes, canary hash, fail-closed VERIFY_RECEIPT.json. Use when writing fabric code, porting cells, or needing a receipted compute kernel.
 ---
 
 # quilt-c — the fabric floor
 
 The Quilt cell-fabric runtime in C99. One header (`include/quilt/cell.h`), one
 runtime file (`src/engine.c`), zero dependencies beyond a C99 compiler + python3.
-Byte-exact with the whole polyformalism (Python/Rust/Go/Zig/JS/TS/...): the same
-cell produces the same state hash in every language.
+The polyformalism (Python/Rust/Go/Zig/JS/TS/...) shares one canary hash, which
+`src/canary.c` reproduces. Nothing here compares other cells across languages.
 
 ## Verify before you trust (one command)
 
 ```sh
 git clone https://github.com/SuperInstance/quilt-c.git && cd quilt-c
-make verify   # 1,285 assertions, 7 suites, fail-closed
+make verify   # 1,289 assertions, 8 suites, fail-closed
 ```
 
 Writes `VERIFY_RECEIPT.json` (schema `quilt-c/verify-receipt@v1`): verdict,
@@ -35,13 +35,13 @@ FORGET(cell)        # complete removal
 
 Canonical serialization: `type(1) || id(8 LE) || dials(32 LE) || neighbors(8*N LE)`.
 State hash: FNV-1a 64-bit. Ground truth: test cell (id=1, dials=[1..16],
-neighbors=[2,3,4]) → `0xe435d91d6d92a1d8` — byte-exact everywhere.
+neighbors=[2,3,4]) → `0xe435d91d6d92a1d8` (`quilt_cell_hash()`, `make test-canary`).
 
 ## The 5 laws (tested in tests/test_engine.c)
 
 BIND idempotence · LINK transitivity · VIEW purity · TICK monotonicity ·
 FORGET completeness. `make` builds `build/libquilt-c.a`; `make test` runs the
-38-assertion conformance suite.
+47-assertion conformance suite.
 
 ## Embedding (C)
 
