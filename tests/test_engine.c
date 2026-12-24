@@ -253,6 +253,57 @@ static void test_sheet_demo(void)
     quilt_engine_free(&e);
 }
 
+/* ── Test 9: graphs larger than a handful of cells ──────────────────── */
+/* The cycle walk once kept its notes in two arrays of 256, so a chain of
+ * 400 cells wrote past the end of both. */
+#define BIG 1500
+static void test_big_graphs(void)
+{
+    printf("== test_big_graphs ==\n");
+    static quilt_cell_t cells[BIG];
+    static char ids[BIG][16];
+    quilt_engine_t e;
+    int refused = 0;
+
+    quilt_engine_init(&e, cells, BIG);
+    for (int i = 0; i < BIG; i++) {
+        snprintf(ids[i], sizeof ids[i], "x%d", i);
+        quilt_bind(&e, ids[i], quilt_v_int(i));
+    }
+    /* x0 -> x1 -> x2 ..., with a second link that skips one, linked from
+     * the front so that every check has a tail to walk. */
+    for (int i = 0; i + 1 < BIG; i++) {
+        refused += quilt_link(&e, ids[i], ids[i + 1]) != 0;
+        if (i + 2 < BIG) refused += quilt_link(&e, ids[i], ids[i + 2]) != 0;
+    }
+    CHECK(refused == 0, "a braid of 1500 cells links up");
+    CHECK(quilt_link(&e, ids[BIG - 1], ids[0]) == -1, "closing the braid is rejected");
+    CHECK(quilt_link(&e, ids[BIG / 2], ids[3]) == -1, "closing half of it is rejected too");
+    CHECK(quilt_link(&e, ids[3], ids[BIG / 2]) == 0, "a link the right way round is still fine");
+    quilt_engine_free(&e);
+}
+
+/* ── Test 10: FORGET renumbers the links of the cells it moves ──────── */
+static void test_forget_keeps_links(void)
+{
+    printf("== test_forget_keeps_links ==\n");
+    quilt_engine_t e;
+    quilt_cell_t cells[4];
+    quilt_engine_init(&e, cells, 4);
+    quilt_bind(&e, "gone", quilt_v_int(0));
+    quilt_bind(&e, "a", quilt_v_int(1));
+    quilt_bind(&e, "b", quilt_v_int(2));
+    quilt_link(&e, "gone", "a");
+    quilt_link(&e, "a", "b");
+    quilt_forget(&e, "gone");
+    CHECK(e.link_count == 1, "one link is left, and is counted");
+    CHECK(quilt_link(&e, "b", "a") == -1, "a -> b is remembered: b -> a is rejected");
+    quilt_bind(&e, "new", quilt_v_int(3));
+    CHECK(quilt_link(&e, "new", "a") == 0, "a new cell starts without links");
+    CHECK(quilt_link(&e, "b", "new") == -1, "new -> a -> b: b -> new is rejected");
+    quilt_engine_free(&e);
+}
+
 /* ── main ───────────────────────────────────────────────────────────── */
 int main(void)
 {
@@ -265,6 +316,8 @@ int main(void)
     test_forget_complete();
     test_effect_associative();
     test_sheet_demo();
+    test_big_graphs();
+    test_forget_keeps_links();
     printf("\n=== %d passed, %d failed ===\n", passed, failed);
     return failed == 0 ? 0 : 1;
 }
