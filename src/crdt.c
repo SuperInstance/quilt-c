@@ -106,10 +106,11 @@ const quilt_value_t *quilt_mv_register_at(const quilt_mv_register_t *r, size_t i
     return &r->values[i];
 }
 
-void quilt_mv_register_merge(quilt_mv_register_t *dst,
-                              const quilt_mv_register_t *src)
+int quilt_mv_register_merge(quilt_mv_register_t *dst,
+                             const quilt_mv_register_t *src)
 {
-    if (!dst || !src) return;
+    if (!dst || !src) return -1;
+    int status = 0;
     for (size_t i = 0; i < src->n_values; i++) {
         int peer = src->peers[i];
         int found = 0;
@@ -129,9 +130,12 @@ void quilt_mv_register_merge(quilt_mv_register_t *dst,
                 dst->clocks[dst->n_values] = src->clocks[i];
                 dst->peers[dst->n_values] = peer;
                 dst->n_values++;
+            } else {
+                status = -1; /* full: this value was not taken */
             }
         }
     }
+    return status;
 }
 
 /* ── OR-Set (simplified: add-only in this sketch) ─────────────────── */
@@ -172,12 +176,14 @@ size_t quilt_or_set_size(const quilt_or_set_t *s)
     return s ? s->n : 0;
 }
 
-void quilt_or_set_merge(quilt_or_set_t *dst, const quilt_or_set_t *src)
+int quilt_or_set_merge(quilt_or_set_t *dst, const quilt_or_set_t *src)
 {
-    if (!dst || !src) return;
+    if (!dst || !src) return -1;
+    int status = 0;
     for (size_t i = 0; i < src->n; i++) {
-        quilt_or_set_add(dst, src->adds[i]);
+        if (quilt_or_set_add(dst, src->adds[i]) != 0) status = -1;
     }
+    return status;
 }
 
 void quilt_or_set_free(quilt_or_set_t *s)

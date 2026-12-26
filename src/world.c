@@ -166,13 +166,13 @@ int quilt_world_verify(quilt_world_program_t *p, double observed_value,
 
 int quilt_world_refine(quilt_world_program_t *p, const char *hint)
 {
-    if (!p || !p->code) return 0;
+    if (!p || !p->code || !hint) return 0;
     /* Append the hint to the program as a `# refine: <hint>` comment.
      * A real abductive loop would mutate the code based on the
      * hint; this stub is the test-mode shape. */
     char *new_code = malloc(p->code_len + strlen(hint) + 16);
     if (!new_code) return 0;
-    sprintf(new_code, "%s\n# refine: %s\n", p->code, hint ? hint : "");
+    sprintf(new_code, "%s\n# refine: %s\n", p->code, hint);
     int ok = quilt_world_program_set(p, new_code) == 0;
     free(new_code);
     p->n_refine++;

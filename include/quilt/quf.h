@@ -180,7 +180,7 @@ size_t quilt_quf_section_count(const quilt_quf_t *q);
 size_t quilt_quf_sizeof(const quilt_quf_t *q);
 
 /* ── Dial accessors: bridge quilt_value_t <-> QUF dial rows ─────────── */
-void  quilt_quf_dial_from_value(quilt_quf_dial_row_t *row, const quilt_value_t *v);
+int   quilt_quf_dial_from_value(quilt_quf_dial_row_t *row, const quilt_value_t *v);
 void  quilt_quf_dial_to_value(const quilt_quf_dial_row_t *row, quilt_value_t *v);
 
 /* ── State hash: FNV-1a 64-bit of the QUF file (for PROOF integration) ─ */

@@ -63,7 +63,7 @@ int  quilt_mv_register_set(quilt_mv_register_t *r, quilt_value_t v,
                             quilt_lamport_t clock, int peer);
 size_t quilt_mv_register_len(const quilt_mv_register_t *r);
 const quilt_value_t *quilt_mv_register_at(const quilt_mv_register_t *r, size_t i);
-void quilt_mv_register_merge(quilt_mv_register_t *dst,
+int  quilt_mv_register_merge(quilt_mv_register_t *dst,
                               const quilt_mv_register_t *src);
 
 /* ── OR-Set (state-based, simplified) ──────────────────────────────── */
@@ -78,7 +78,7 @@ void quilt_or_set_init(quilt_or_set_t *s);
 int  quilt_or_set_add(quilt_or_set_t *s, const char *elem);
 int  quilt_or_set_contains(const quilt_or_set_t *s, const char *elem);
 size_t quilt_or_set_size(const quilt_or_set_t *s);
-void quilt_or_set_merge(quilt_or_set_t *dst, const quilt_or_set_t *src);
+int  quilt_or_set_merge(quilt_or_set_t *dst, const quilt_or_set_t *src);
 void quilt_or_set_free(quilt_or_set_t *s);
 
 /* ── Kind helpers ──────────────────────────────────────────────────── */

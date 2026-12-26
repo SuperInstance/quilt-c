@@ -89,7 +89,13 @@ test-quf: $(BUILD)/test_quf
 test-canary: $(BUILD)/test_canary
 	./$(BUILD)/test_canary
 
-test-all: test-canary test test-proof test-route test-crdt test-world test-time test-quf
+$(BUILD)/test_limits: tests/test_limits.c $(SRC) $(QUF) $(TIME) $(WORLD) $(CRDT) | $(BUILD)
+	$(CC) $(CFLAGS) $(INCLUDES) $^ -o $@ -lm
+
+test-limits: $(BUILD)/test_limits
+	./$(BUILD)/test_limits
+
+test-all: test-limits test-canary test test-proof test-route test-crdt test-world test-time test-quf
 
 # The dependency-closed entry point. Runs every suite, counts every
 # assertion, and emits a sha256 receipt. Fail-closed: nonzero exit on any

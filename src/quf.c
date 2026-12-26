@@ -35,11 +35,13 @@ uint64_t quilt_quf_hash(const uint8_t *buf, size_t len)
 }
 
 /* ── Dial <-> value bridge (the host overlay) ────────────────────────── */
+/* Q15 covers [-1, 1); 1.0 is stored as the largest step, 32767/32768. */
 static int16_t to_q115(double f)
 {
-    if (f > 1.0) f = 1.0;
-    if (f < -1.0) f = -1.0;
-    return (int16_t)(f * 32768.0);
+    double scaled = f * 32768.0;
+    if (scaled > 32767.0) scaled = 32767.0;
+    if (scaled < -32768.0) scaled = -32768.0;
+    return (int16_t)scaled;
 }
 
 static double from_q115(int16_t q)
@@ -47,21 +49,38 @@ static double from_q115(int16_t q)
     return (double)q / 32768.0;
 }
 
-void quilt_quf_dial_from_value(quilt_quf_dial_row_t *row, const quilt_value_t *v)
+/* A dial holds null, a bool, an int of 32 bits or a float in [-1, 1].
+ * Anything else returns -1 and leaves a null row. */
+int quilt_quf_dial_from_value(quilt_quf_dial_row_t *row, const quilt_value_t *v)
 {
-    if (!row || !v) return;
+    if (!row || !v) return -1;
     memset(row, 0, sizeof(*row));
-    row->tag = (uint8_t)v->t;
+    row->tag = (uint8_t)QUILT_V_NULL;
     switch (v->t) {
-        case QUILT_V_NULL:  row->i16 = 0; row->q1515 = 0; break;
-        case QUILT_V_BOOL:  row->i16 = (uint16_t)(v->u.b ? 1 : 0);
-                            row->q1515 = (uint16_t)(v->u.b ? 0x8000 : 0); break;
-        case QUILT_V_INT:   row->i16 = (uint16_t)(int16_t)v->u.i;
-                            row->q1515 = (uint16_t)(int16_t)(v->u.i >> 16); break;
-        case QUILT_V_FLOAT: row->i16 = to_q115(v->u.f);
-                            row->q1515 = (uint16_t)(int16_t)(v->u.f * 32768.0); break;
-        case QUILT_V_STR:   row->i16 = 0; row->q1515 = 0; break;
+        case QUILT_V_NULL:
+            return 0;
+        case QUILT_V_BOOL:
+            row->i16 = (uint16_t)(v->u.b ? 1 : 0);
+            row->q1515 = (uint16_t)(v->u.b ? 0x8000 : 0);
+            break;
+        case QUILT_V_INT: {
+            if (v->u.i < INT32_MIN || v->u.i > INT32_MAX) return -1;
+            uint32_t bits = (uint32_t)(int32_t)v->u.i;
+            row->i16 = (uint16_t)(bits & 0xFFFFu);
+            row->q1515 = (uint16_t)(bits >> 16);
+            break;
+        }
+        case QUILT_V_FLOAT:
+            /* The comparison is false for NaN. */
+            if (!(v->u.f >= -1.0 && v->u.f <= 1.0)) return -1;
+            row->i16 = (uint16_t)to_q115(v->u.f);
+            row->q1515 = row->i16;
+            break;
+        default:
+            return -1;
     }
+    row->tag = (uint8_t)v->t;
+    return 0;
 }
 
 void quilt_quf_dial_to_value(const quilt_quf_dial_row_t *row, quilt_value_t *v)
@@ -71,7 +90,9 @@ void quilt_quf_dial_to_value(const quilt_quf_dial_row_t *row, quilt_value_t *v)
     switch (v->t) {
         case QUILT_V_NULL:  v->u.i = 0; break;
         case QUILT_V_BOOL:  v->u.b = (row->i16 != 0); break;
-        case QUILT_V_INT:   v->u.i = (int16_t)row->i16; break;
+        case QUILT_V_INT:
+            v->u.i = (int32_t)(((uint32_t)row->q1515 << 16) | row->i16);
+            break;
         case QUILT_V_FLOAT: v->u.f = from_q115((int16_t)row->i16); break;
         case QUILT_V_STR:   v->u.s = NULL; break;
     }
@@ -165,7 +186,8 @@ static size_t edge_row_size(uint8_t k)
  * + final pad to align. */
 size_t quilt_quf_sizeof(const quilt_quf_t *q)
 {
-    if (!q) return 0;
+    /* 0 means the size cannot be represented. */
+    if (!q || (q->proof && q->proof_len > SIZE_MAX / 2)) return 0;
     size_t dial_bytes = (size_t)q->cell_count * QUILT_QUF_DIAL_ROW_BYTES;
     size_t edge_bytes = (size_t)q->edge_count * edge_row_size(q->edge_k);
     size_t tick_bytes = (size_t)q->cell_count * sizeof(uint32_t);
@@ -195,7 +217,7 @@ int quilt_quf_serialize(quilt_quf_t *q)
     if (!q->buf || q->buf_cap == 0) return -1;
 
     size_t need = quilt_quf_sizeof(q);
-    if (need > q->buf_cap) return -1;
+    if (need == 0 || need > q->buf_cap) return -1;
 
     uint8_t *p = q->buf;
     uint8_t *end = q->buf + q->buf_cap;
@@ -387,8 +409,12 @@ int quilt_quf_deserialize(quilt_quf_t *q, const uint8_t *buf, size_t len)
     /* R6: payload offset must be >= off (no overlap with front matter) */
     for (uint32_t i = 0; i < n_sections; i++) {
         if (sections[i].offset < off) return -1;
-        if (sections[i].offset + sections[i].size > len) return -1;
+        if (sections[i].size > len || sections[i].offset > len - sections[i].size) return -1;
     }
+
+    /* The public view holds 16-bit counts and an 8-bit K: refuse more. */
+    if (h.cell_count > UINT16_MAX || h.edge_count > UINT16_MAX ||
+        h.route_count > UINT16_MAX || h.edge_k > UINT8_MAX) return -1;
 
     /* R7: known-section size formulas */
     uint8_t k = h.edge_k ? h.edge_k : QUILT_QUF_EDGE_K_DEFAULT;
@@ -412,6 +438,7 @@ int quilt_quf_deserialize(quilt_quf_t *q, const uint8_t *buf, size_t len)
     /* Populate public view */
     q->cell_count = (uint16_t)h.cell_count;
     q->edge_count = (uint16_t)h.edge_count;
+    q->route_count = (uint16_t)h.route_count;
     q->edge_k = k;
     q->dials = NULL;
     q->edges = NULL;

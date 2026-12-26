@@ -1,6 +1,6 @@
 /* quilt/proof.h — the PROOF opcode (Phase 216 cutting-edge adoption #1).
  *
- * Idea: signed hash-linked audit chain per cell. The cell's journal
+ * Idea: hash-linked, checksummed audit chain per cell. The cell's journal
  * becomes a tamper-evident ring. Each entry is:
  *
  *   prev_hash || ed25519_sig(cell_state_at_t) || cell_state
@@ -23,6 +23,9 @@
 #ifndef QUILT_PROOF_H
 #define QUILT_PROOF_H
 
+/* NOTE: despite the field name `sig` and the word "sign" below, this C port
+ * computes only a keyed FNV-1a checksum. It is not a signature and gives no
+ * protection against deliberate tampering. */
 #include <stdint.h>
 #include <stddef.h>
 #include "quilt/cell.h"

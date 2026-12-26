@@ -89,7 +89,7 @@ static int has_cycle(quilt_engine_t *e, int from, int to)
 /* ── Lifecycle ─────────────────────────────────────────────────────── */
 int quilt_engine_init(quilt_engine_t *e, quilt_cell_t *cells, size_t cap)
 {
-    if (!e || !cells || cap == 0) return -1;
+    if (!e || !cells || cap == 0 || cap > SIZE_MAX / (4 * sizeof(size_t))) return -1;
     e->cells = cells;
     e->n_cells = 0;
     e->cap_cells = cap;
@@ -178,7 +178,9 @@ int quilt_effect(quilt_engine_t *e, const char *id)
     if (!c->eval) return 0;  /* value cell: no-op */
     /* Gather inputs from `reads` */
     quilt_value_t inputs[64];
-    size_t n = c->n_reads < 64 ? c->n_reads : 64;
+    /* Refuse rather than evaluate on only the first 64 inputs. */
+    if (c->n_reads > 64) return -1;
+    size_t n = c->n_reads;
     for (size_t k = 0; k < n; k++) {
         int r = cell_index(e, c->reads[k]);
         if (r < 0) return -1;
