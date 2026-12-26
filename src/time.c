@@ -101,15 +101,16 @@ void quilt_time_cell_free(quilt_time_cell_t *c)
 }
 
 /* Helper: ensure a tensor buffer is large enough. */
-static int ensure_capacity(double **buf, size_t *cap, size_t need)
+/* Replace *buf by a copy of the rows * cols values in src. */
+static int copy_matrix(double **buf, const double *src, size_t rows, size_t cols)
 {
-    if (*cap >= need) return 0;
-    size_t new_cap = *cap ? *cap : 64;
-    while (new_cap < need) new_cap *= 2;
-    double *new_buf = realloc(*buf, new_cap * sizeof(double));
-    if (!new_buf) return -1;
-    *buf = new_buf;
-    *cap = new_cap;
+    if (cols != 0 && rows > SIZE_MAX / sizeof(double) / cols) return -1;
+    size_t n = rows * cols;
+    double *copy = malloc(n ? n * sizeof(double) : 1);
+    if (!copy) return -1;
+    if (n) memcpy(copy, src, n * sizeof(double));
+    free(*buf);
+    *buf = copy;
     return 0;
 }
 
@@ -119,16 +120,12 @@ int quilt_time_bind_context(quilt_time_cell_t *c,
 {
     if (!c || !context) return -1;
     /* BIND: save prev_hash, then set the new state. */
+    if (copy_matrix(&c->context, context, context_len, n_variates) != 0) return -1;
     memcpy(c->prev_hash, c->state_hash, 32);
-    /* Ensure context buffer is large enough. */
-    size_t need = context_len * n_variates;
-    if (ensure_capacity(&c->context, &c->context_len, need) != 0) return -1;
-    /* Hmm: realloc may invalidate need. Use the new cap. */
-    memcpy(c->context, context, need * sizeof(double));
     c->context_len = context_len;
     c->n_variates = n_variates;
     /* New state_hash. */
-    hash_tensor(context, need, c->state_hash);
+    hash_tensor(context, context_len * n_variates, c->state_hash);
     /* Invalidate the previous forecast (any BIND invalidates it). */
     quilt_forecast_free(&c->forecast);
     quilt_forecast_init(&c->forecast);
@@ -141,9 +138,7 @@ int quilt_time_bind_past_only_covariate(quilt_time_cell_t *c,
                                           size_t n_cov)
 {
     if (!c || !cov) return -1;
-    size_t need = cov_len * n_cov;
-    if (ensure_capacity(&c->past_only, &c->n_past_only_cov, need) != 0) return -1;
-    memcpy(c->past_only, cov, need * sizeof(double));
+    if (copy_matrix(&c->past_only, cov, cov_len, n_cov) != 0) return -1;
     c->n_past_only_cov = n_cov;
     c->n_bind_covariate++;
     return 0;
@@ -154,9 +149,7 @@ int quilt_time_bind_past_future_covariate(quilt_time_cell_t *c,
                                             size_t n_cov)
 {
     if (!c || !cov) return -1;
-    size_t need = cov_len * n_cov;
-    if (ensure_capacity(&c->past_future, &c->n_past_future_cov, need) != 0) return -1;
-    memcpy(c->past_future, cov, need * sizeof(double));
+    if (copy_matrix(&c->past_future, cov, cov_len, n_cov) != 0) return -1;
     c->n_past_future_cov = n_cov;
     c->n_bind_covariate++;
     return 0;
@@ -165,6 +158,11 @@ int quilt_time_bind_past_future_covariate(quilt_time_cell_t *c,
 int quilt_time_set_horizon(quilt_time_cell_t *c, size_t horizon)
 {
     if (!c) return -1;
+    /* A forecast made for another horizon must not be read with this one. */
+    if (horizon != c->horizon) {
+        quilt_forecast_free(&c->forecast);
+        quilt_forecast_init(&c->forecast);
+    }
     c->horizon = horizon;
     return 0;
 }
@@ -176,7 +174,11 @@ int quilt_time_forecast(quilt_time_cell_t *c)
     /* Synthetic forecast: hash of the context, expanded to a horizon
      * vector with monotonically-changing values. The real binding
      * is TimesFM (PyTorch or Flax), called via the substrate. */
+    if (c->n_variates == 0 ||
+        c->horizon > SIZE_MAX / (9 * sizeof(double)) / c->n_variates) return -1;
     size_t out_len = c->horizon * c->n_variates;
+    quilt_forecast_free(&c->forecast);
+    quilt_forecast_init(&c->forecast);
     if (c->forecast.point) { free(c->forecast.point); c->forecast.point = NULL; }
     c->forecast.point = calloc(out_len, sizeof(double));
     if (!c->forecast.point) return -1;
@@ -237,6 +239,7 @@ int quilt_time_read_quantile(quilt_time_cell_t *c, double q,
     if (variate >= c->n_variates) return -1;
     if (out_len < c->horizon) return -1;
     /* Map q in [0.1, 0.9] to a quantile index in [0, 8] (9 quantiles). */
+    if (!(q >= 0.0 && q <= 1.0)) return -1;
     int qi = (int)(q * 10.0 - 0.5);  /* 0.5 -> 4 (median), 0.1 -> 0, 0.9 -> 8 */
     if (qi < 0) qi = 0;
     if (qi > 8) qi = 8;

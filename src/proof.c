@@ -117,7 +117,9 @@ void quilt_proof_free(quilt_proof_t *p)
     /* Don't zero sec — the caller owns it and may have other copies. */
 }
 
-/* HMAC-like construction over FNV-1a: sig = expand64(sec XOR opad ||
+/* A keyed FNV-1a CHECKSUM, not a signature: it detects accidental change,
+ * and anyone can forge it. It is stored in the field named `sig`.
+ * HMAC-like construction over FNV-1a: sig = expand64(sec XOR opad ||
  * expand64(inner_hash(message))). The polyformalism claim is the
  * shape (signing prev_hash || state_hash || tick || version with a
  * secret). On real substrates this is ed25519_sign(sec, message). */

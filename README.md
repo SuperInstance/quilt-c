@@ -85,6 +85,19 @@ Every port points back to the [Quilt Charter](https://github.com/SuperInstance/q
 - [live-canon.superinstance.dev](https://live-canon.superinstance.dev) — the live worker
 - [quilt-cowboy](https://github.com/SuperInstance/quilt-cowboy) — the writers' room
 
+## ✦ Limits
+
+- A formula cell takes at most 64 inputs; more is an error.
+- A QUF dial holds null, a bool, a 32-bit int or a float in [-1, 1] (15 bits of fraction, so 1.0 reads back as 0.99997). Anything else is refused.
+- `proof.c` computes a keyed FNV-1a checksum. It is not a signature.
+- `time.c` returns a placeholder derived from a hash of the input. It is not a forecast.
+
+## ✦ Version history
+
+| Version | Released | What changed |
+|---|---|---|
+| unreleased | | Size checks in `time.c`, `quf.c` and `engine.c`; dial round trips fixed; merges report what they drop. `quilt_quf_dial_from_value` and the two merges now return `int`. |
+
 ## ✦ License
 
 Apache-2.0. Free as in freedom. See [LICENSE](./LICENSE).
